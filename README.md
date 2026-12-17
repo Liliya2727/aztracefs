@@ -99,15 +99,18 @@ cargo build --release --example fps --target aarch64-linux-android
 su -c "./fps <package>"      # no package: uses the focused app from dumpsys
 ```
 
-Sample output (illustrative, not a captured run):
+Captured output (rooted Android device, target `com.termux` redrawing a ticking
+terminal, so the numbers are bursty; a game at a steady 60 Hz gives a flat
+frametime):
 
 ```
-package=com.example.game surfaceflinger_pid=555
+package=com.termux surfaceflinger_pid=1658
 filter=strict
-target pids=[8123, 8190]  (Ctrl+C to stop)
-fps=60 pid=8123 frametime avg=16.67ms min=15.92 max=17.81 p95=17.20 p99=17.64 jank=0/60
-fps=60 pid=8123 frametime avg=16.66ms min=15.88 max=17.95 p95=17.22 p99=17.71 jank=0/60
-fps=57 pid=8123 frametime avg=17.54ms min=16.01 max=33.40 p95=17.40 p99=33.10 jank=2/57
+target pids=[19065]  (Ctrl+C to stop)
+fps=50 pid=19065 frametime avg=23.98ms min=1.35 max=420.77 p95=104.83 p99=420.77 jank=4/51
+fps=51 pid=19065 frametime avg=20.24ms min=5.44 max=116.45 p95=84.34 p99=116.45 jank=9/51
+fps=58 pid=19065 frametime avg=17.63ms min=5.95 max=115.82 p95=66.69 p99=83.36 jank=8/58
+fps=64 pid=19065 frametime avg=15.88ms min=5.81 max=100.08 p95=83.22 p99=92.66 jank=8/68
 stopped, tracefs instance removed
 ```
 
