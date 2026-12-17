@@ -1,13 +1,72 @@
 # aztracefs
 
-Small, `libc`-only tracefs helper for Android/Linux. It wraps the boring parts of
-reading kernel tracepoints from userspace: a private tracefs instance, one event
-with an in-kernel filter, a non-blocking `trace_pipe` reader and a tolerant line
-parser. Needs root.
+[![Crates.io](https://img.shields.io/crates/v/aztracefs?style=flat-square&logo=rust)](https://crates.io/crates/aztracefs)
+[![docs.rs](https://img.shields.io/docsrs/aztracefs?style=flat-square&logo=docsdotrs)](https://docs.rs/aztracefs)
+[![CI](https://img.shields.io/github/actions/workflow/status/Liliya2727/aztracefs/ci.yml?style=flat-square&label=CI)](https://github.com/Liliya2727/aztracefs/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
 
-License: GPL-3.0-only.
+Read kernel tracepoints from userspace on Android/Linux without BPF. aztracefs
+creates a private tracefs instance, sets an in-kernel filter on one event, reads
+`trace_pipe` without blocking and parses each record. It depends on `libc` only,
+so it builds for 32-bit and 64-bit Android.
 
-## How tracefs works
+```rust
+use aztracefs::{check_support_for, parse_line, Instance};
+
+let report = check_support_for(&["binder/binder_transaction"]);
+if !report.is_supported() {
+    eprintln!("tracefs unavailable: {:?}", report.error);
+    return Ok(());
+}
+
+let inst = Instance::create("demo")?;
+let ev = inst.event("binder/binder_transaction")?;
+ev.set_filter("code == 8")?;
+let mut pipe = inst.open_pipe()?;
+ev.enable()?;
+
+let mut lines = Vec::new();
+pipe.read_lines(200, &mut lines)?;
+for l in lines.drain(..) {
+    if let Some(t) = parse_line(&l) {
+        println!("{} ns tid={} code={:?}", t.ts_ns, t.tid, t.num("code"));
+    }
+}
+```
+
+## Features
+
+* `Instance` owns `instances/<name>`: it removes a leftover from a crashed run
+  on create and disables events and removes the directory on drop.
+* `Event` checks required fields against `format`, sets filters (disabling the
+  event first, as the kernel requires) and has `set_filter_any` for filters that
+  some kernels reject.
+* `PipeReader` polls `trace_pipe` with a timeout and returns whole lines.
+* `parse_line` reads `key=value` pairs, so no struct offsets are hardcoded.
+* `check_support()` and `check_support_for(events)` report whether instances can
+  be created and which events are missing, without erroring out.
+* Typed `Error` (`NotMounted`, `NoInstances`, `EventMissing`, `FieldMissing`,
+  `Io`) so callers can choose a fallback.
+
+## Cargo features
+
+| Feature | Effect |
+|---|---|
+| *(default)* | none: no logging, `libc` is the only dependency |
+| `log` | diagnostics through the `log` facade, target `aztracefs` |
+| `serde` | `Serialize` for `TraceLine` and `SupportReport` |
+
+```toml
+aztracefs = { version = "0.1", features = ["log"] }
+```
+
+## Requirements
+
+* Root, and a kernel with tracefs instances (`/sys/kernel/tracing/instances`).
+* The event you use must exist in the kernel. Field names vary by version
+  (for example `to_proc` vs `dest_proc`), so check with `Event::require_fields`.
+
+## How it works
 
 tracefs (`/sys/kernel/tracing`, or `/sys/kernel/debug/tracing` on older kernels)
 exposes the kernel tracepoints as plain files:
@@ -53,32 +112,6 @@ Design notes:
 - The crate does not spawn threads or log. `read_lines` blocks for at most the
   timeout you pass.
 
-## Example: events
-
-```rust
-use aztracefs::{parse_line, Instance};
-
-fn main() -> aztracefs::Result<()> {
-    let inst = Instance::create("demo")?;
-    let ev = inst.event("binder/binder_transaction")?;
-    ev.require_fields(&["code", "flags"])?;
-    // try the strict filter first, fall back if the parser rejects `&`
-    ev.set_filter_any(&["code == 8 && (flags & 1)", "code == 8"])?;
-    let mut pipe = inst.open_pipe()?; // open before enabling
-    ev.enable()?;
-
-    let mut lines = Vec::new();
-    loop {
-        pipe.read_lines(200, &mut lines)?;
-        for l in lines.drain(..) {
-            if let Some(t) = parse_line(&l) {
-                println!("{} tid={} code={:?}", t.ts_ns, t.tid, t.num("code"));
-            }
-        }
-    }
-}
-```
-
 ## Example: FPS and frametime from the binder tracepoint
 
 [`examples/fps.rs`](examples/fps.rs) is a full FPS meter. Every frame a game hands
@@ -114,11 +147,36 @@ fps=64 pid=19065 frametime avg=15.88ms min=5.81 max=100.08 p95=83.22 p99=92.66 j
 stopped, tracefs instance removed
 ```
 
+## Measurement scope
+
+Frametime in the FPS example is the gap between frames handed to SurfaceFlinger
+(one-way binder code 8). It is not GPU render time, and it does not say when a
+frame appeared on screen. Use Perfetto FrameTimeline for presentation and missed
+deadlines.
+
+## Examples
+
+| Example | What it does |
+|---|---|
+| `basic` | prints filtered `binder_transaction` records for 5 seconds |
+| `fps` | FPS plus frametime (avg, min, max, p95, p99, jank) per second |
+| `jank` | prints each frame slower than a threshold |
+| `check_support` | prints the `SupportReport` for this device |
+
+```
+cargo build --release --examples --target aarch64-linux-android
+su -c "./fps <package>"
+```
+
 ## Limits
 
-- Needs root and a kernel with tracefs instances.
-- The binder tracepoint field names depend on the kernel; check with
-  `Event::require_fields` or `Event::format`.
-- Unit tests (`cargo test`) cover the parser only. Instance, filter and pipe were
-  checked on a rooted Android device (filter accepted, lines parsed, instance removed
-  on exit); other kernels are untested.
+* Needs root.
+* Unit and API tests (`cargo test`) cover the parser and the pure API. Instance,
+  filter and pipe were checked on a rooted Android device (filter accepted, lines
+  parsed, instance removed on exit); other kernels are untested.
+* CI type-checks `aarch64-linux-android` and `armv7-linux-androideabi`; it does
+  not run on a device.
+
+## License
+
+GPL-3.0-only. See [LICENSE](LICENSE).
