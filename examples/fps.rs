@@ -14,7 +14,7 @@
 //
 //! Standalone TraceFS fps probe. Prints fps to the terminal once per second.
 //!
-//! Usage (root): `fps_tracefs [package]`
+//! Usage (root): `cargo run --example fps -- [package]`
 //! Without a package, the focused app is read from `dumpsys window`.
 
 use std::collections::HashMap;
@@ -40,9 +40,13 @@ extern "C" fn on_signal(_: libc::c_int) {
 
 fn comm_pids(matches: impl Fn(&str, &str) -> bool) -> Vec<i32> {
     let mut out = Vec::new();
-    let Ok(dir) = fs::read_dir("/proc") else { return out };
+    let Ok(dir) = fs::read_dir("/proc") else {
+        return out;
+    };
     for e in dir.flatten() {
-        let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() else { continue };
+        let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() else {
+            continue;
+        };
         let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
         let cmd = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
         let cmd = String::from_utf8_lossy(&cmd);
@@ -55,7 +59,9 @@ fn comm_pids(matches: impl Fn(&str, &str) -> bool) -> Vec<i32> {
 }
 
 fn surfaceflinger_pid() -> Option<i32> {
-    comm_pids(|comm, _| comm == "surfaceflinger").first().copied()
+    comm_pids(|comm, _| comm == "surfaceflinger")
+        .first()
+        .copied()
 }
 
 /// Every process of the package, including `package:suffix` ones.
@@ -65,11 +71,16 @@ fn package_pids(pkg: &str) -> Vec<i32> {
 }
 
 fn focused_package() -> Option<String> {
-    let out = Command::new("dumpsys").args(["window", "displays"]).output().ok()?;
+    let out = Command::new("dumpsys")
+        .args(["window", "displays"])
+        .output()
+        .ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
-    let line = text.lines().find(|l| l.contains("mCurrentFocus=") && l.contains('/'))?;
+    let line = text
+        .lines()
+        .find(|l| l.contains("mCurrentFocus=") && l.contains('/'))?;
     let before = line.split('/').next()?;
-    Some(before.rsplit(|c: char| c == ' ' || c == '{').next()?.to_string())
+    Some(before.rsplit([' ', '{']).next()?.to_string())
 }
 
 /// tid -> tgid for all threads of the target processes.
@@ -92,7 +103,12 @@ fn tgid_of(map: &mut HashMap<u32, i32>, tid: u32) -> Option<i32> {
         return Some(t);
     }
     let status = fs::read_to_string(format!("/proc/{tid}/status")).ok()?;
-    let tgid = status.lines().find_map(|l| l.strip_prefix("Tgid:"))?.trim().parse().ok()?;
+    let tgid = status
+        .lines()
+        .find_map(|l| l.strip_prefix("Tgid:"))?
+        .trim()
+        .parse()
+        .ok()?;
     map.insert(tid, tgid);
     Some(tgid)
 }
@@ -127,7 +143,8 @@ fn run() -> Result<(), String> {
 
     let inst = Instance::create(INSTANCE).map_err(|e| e.to_string())?;
     let ev = inst.event(EVENT).map_err(|e| e.to_string())?;
-    ev.require_fields(&["code", "flags"]).map_err(|e| e.to_string())?;
+    ev.require_fields(&["code", "flags"])
+        .map_err(|e| e.to_string())?;
     ev.disable().map_err(|e| e.to_string())?;
     let _ = inst.set_buffer_kb(64);
     inst.clear();
@@ -135,7 +152,9 @@ fn run() -> Result<(), String> {
     // In-kernel filter: one-way code-8 transactions addressed to SurfaceFlinger.
     let strict = format!("to_proc == {sf} && code == {FRAME_CODE} && (flags & 1)");
     let loose = format!("to_proc == {sf} && code == {FRAME_CODE}");
-    let which = ev.set_filter_any(&[&strict, &loose]).map_err(|e| e.to_string())?;
+    let which = ev
+        .set_filter_any(&[&strict, &loose])
+        .map_err(|e| e.to_string())?;
     println!("filter={}", if which == 0 { "strict" } else { "loose" });
     let mut pipe = inst.open_pipe().map_err(|e| e.to_string())?;
     ev.enable().map_err(|e| e.to_string())?;
@@ -157,7 +176,8 @@ fn run() -> Result<(), String> {
     let (mut window, mut rescan) = (Instant::now(), Instant::now());
 
     while !STOP.load(Ordering::Acquire) {
-        pipe.read_lines(200, &mut lines).map_err(|e| e.to_string())?;
+        pipe.read_lines(200, &mut lines)
+            .map_err(|e| e.to_string())?;
         for line in lines.drain(..) {
             let Some(t) = parse_line(&line) else { continue };
             if t.event != "binder_transaction" || t.num("code") != Some(FRAME_CODE) {
@@ -166,7 +186,9 @@ fn run() -> Result<(), String> {
             if t.num("flags").unwrap_or(0) & 1 == 0 {
                 continue;
             }
-            let Some(tgid) = tgid_of(&mut tids, t.tid) else { continue };
+            let Some(tgid) = tgid_of(&mut tids, t.tid) else {
+                continue;
+            };
             if !pids.contains(&tgid) {
                 continue;
             }
@@ -190,11 +212,18 @@ fn run() -> Result<(), String> {
 
         let el = window.elapsed();
         if el >= Duration::from_secs(1) {
-            match counts.iter().max_by_key(|(_, c)| **c).map(|(p, c)| (*p, *c)) {
+            match counts
+                .iter()
+                .max_by_key(|(_, c)| **c)
+                .map(|(p, c)| (*p, *c))
+            {
                 Some((pid, c)) => {
                     let fps = (c as f32 / el.as_secs_f32()).round() as i64;
                     let ft = ivals.get_mut(&pid).map(|v| frametime(v));
-                    println!("fps={fps} pid={pid} {}", ft.unwrap_or_else(|| "frametime n/a".into()));
+                    println!(
+                        "fps={fps} pid={pid} {}",
+                        ft.unwrap_or_else(|| "frametime n/a".into())
+                    );
                 }
                 None => println!("fps=0 (no frames)"),
             }
