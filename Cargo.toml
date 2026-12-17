@@ -1,0 +1,10 @@
+[package]
+name = "aztracefs"
+version = "0.1.0"
+edition = "2021"
+description = "Small tracefs helper: private instances, event filters, trace_pipe reader and line parser"
+license = "GPL-3.0-only"
+repository = "https://github.com/Liliya2727/aztracefs"
+
+[dependencies]
+libc = "0.2"
