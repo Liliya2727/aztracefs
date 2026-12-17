@@ -2,9 +2,28 @@
 name = "aztracefs"
 version = "0.1.0"
 edition = "2021"
-description = "Small tracefs helper: private instances, event filters, trace_pipe reader and line parser"
+rust-version = "1.70"
+description = "libc-only tracefs helper: private instances, event filters, trace_pipe reader and line parser for Android/Linux"
 license = "GPL-3.0-only"
 repository = "https://github.com/Liliya2727/aztracefs"
+readme = "README.md"
+keywords = ["tracefs", "ftrace", "android", "tracepoint", "binder"]
+categories = ["os::linux-apis", "development-tools::profiling"]
+include = ["src/**/*", "examples/**/*", "tests/**/*", "README.md", "LICENSE", "CHANGELOG.md"]
+
+[features]
+# Off by default: the crate stays silent and dependency-free (libc only).
+default = []
+# Emit diagnostics through the `log` facade (target `aztracefs`).
+log = ["dep:log"]
+# `serde::Serialize` for `TraceLine` and `SupportReport`.
+serde = ["dep:serde"]
 
 [dependencies]
 libc = "0.2"
+log = { version = "0.4", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+
+[package.metadata.docs.rs]
+all-features = true
+default-target = "x86_64-unknown-linux-gnu"

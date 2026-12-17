@@ -16,8 +16,10 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
+/// Crate-wide result type.
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Everything that can go wrong while talking to tracefs.
 #[derive(Debug)]
 pub enum Error {
     /// No tracefs mount found.
@@ -29,12 +31,20 @@ pub enum Error {
     /// The event format lacks a required field.
     FieldMissing(String),
     /// An I/O error with the path involved.
-    Io { path: PathBuf, source: io::Error },
+    Io {
+        /// File that was being accessed.
+        path: PathBuf,
+        /// Underlying OS error.
+        source: io::Error,
+    },
 }
 
 impl Error {
     pub(crate) fn io(path: impl Into<PathBuf>, source: io::Error) -> Self {
-        Error::Io { path: path.into(), source }
+        Error::Io {
+            path: path.into(),
+            source,
+        }
     }
 }
 

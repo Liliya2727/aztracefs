@@ -15,6 +15,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use crate::logging::log_debug;
 use crate::{Error, Result};
 
 /// One tracepoint inside an [`Instance`](crate::Instance).
@@ -29,9 +30,13 @@ impl Event {
         if !dir.join("format").is_file() {
             return Err(Error::EventMissing(name.to_string()));
         }
-        Ok(Self { dir, name: name.to_string() })
+        Ok(Self {
+            dir,
+            name: name.to_string(),
+        })
     }
 
+    /// Event name as passed to [`Instance::event`](crate::Instance::event).
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -62,6 +67,7 @@ impl Event {
     /// refuse filter changes while it is on; call [`enable`](Self::enable) after.
     pub fn set_filter(&self, expr: &str) -> Result<()> {
         self.disable()?;
+        log_debug!("{}: filter `{expr}`", self.name);
         self.write("filter", &format!("{expr}\n"))
     }
 
@@ -78,15 +84,18 @@ impl Event {
         Err(last.unwrap_or_else(|| Error::FieldMissing("filter".to_string())))
     }
 
+    /// Remove the filter so every record of the event is delivered.
     pub fn clear_filter(&self) -> Result<()> {
         self.disable()?;
         self.write("filter", "0\n")
     }
 
+    /// Start emitting records into the instance pipe.
     pub fn enable(&self) -> Result<()> {
         self.write("enable", "1")
     }
 
+    /// Stop emitting records.
     pub fn disable(&self) -> Result<()> {
         self.write("enable", "0")
     }

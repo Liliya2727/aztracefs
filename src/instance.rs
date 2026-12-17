@@ -15,6 +15,7 @@
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 
+use crate::logging::{log_debug, log_warn};
 use crate::{find_root, Error, Event, PipeReader, Result};
 
 /// A private tracefs instance (`instances/<name>`), removed on drop.
@@ -28,13 +29,16 @@ impl Instance {
     pub fn create(name: &str) -> Result<Self> {
         let dir = find_root()?.join("instances").join(name);
         if dir.exists() {
+            log_warn!("removing leftover instance {}", dir.display());
             let _ = fs::write(dir.join("events/enable"), "0");
             let _ = fs::remove_dir(&dir);
         }
         fs::create_dir(&dir).map_err(|e| Error::io(&dir, e))?;
+        log_debug!("created instance {}", dir.display());
         Ok(Self { dir })
     }
 
+    /// Absolute path of the instance directory.
     pub fn path(&self) -> &Path {
         &self.dir
     }
@@ -47,7 +51,10 @@ impl Instance {
 
     /// Best-effort clear of records already in the ring.
     pub fn clear(&self) {
-        let _ = OpenOptions::new().write(true).truncate(true).open(self.dir.join("trace"));
+        let _ = OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(self.dir.join("trace"));
     }
 
     /// Open `events/<group>/<name>`, e.g. `"binder/binder_transaction"`.
@@ -63,6 +70,7 @@ impl Instance {
 
 impl Drop for Instance {
     fn drop(&mut self) {
+        log_debug!("removing instance {}", self.dir.display());
         let _ = fs::write(self.dir.join("events/enable"), "0");
         let _ = fs::remove_dir(&self.dir);
     }

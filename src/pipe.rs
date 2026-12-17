@@ -19,6 +19,7 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+use crate::logging::{log_trace, log_warn};
 use crate::{Error, Result};
 
 const MAX_PENDING: usize = 64 * 1024;
@@ -36,20 +37,30 @@ impl PipeReader {
             .map_err(|_| Error::io(path, io::Error::from(io::ErrorKind::InvalidInput)))?;
         // SAFETY: `c` is a valid NUL-terminated path; fd is checked below.
         let fd = unsafe {
-            libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            libc::open(
+                c.as_ptr(),
+                libc::O_RDONLY | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            )
         };
         if fd < 0 {
             return Err(Error::io(path, io::Error::last_os_error()));
         }
         // SAFETY: `fd` is a fresh descriptor owned only by this File.
         let file = unsafe { File::from_raw_fd(fd) };
-        Ok(Self { file, pending: Vec::new() })
+        Ok(Self {
+            file,
+            pending: Vec::new(),
+        })
     }
 
     /// Wait up to `timeout_ms` for data and append complete lines to `out`.
     /// Returns the number of lines added. A timeout yields `Ok(0)`.
     pub fn read_lines(&mut self, timeout_ms: i32, out: &mut Vec<String>) -> Result<usize> {
-        let mut pfd = libc::pollfd { fd: self.file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let mut pfd = libc::pollfd {
+            fd: self.file.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
         // SAFETY: one valid pollfd with a bounded timeout.
         let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
         let path = Path::new("trace_pipe");
@@ -68,13 +79,24 @@ impl PipeReader {
         }
         let mut buf = [0u8; 4096];
         let n = match self.file.read(&mut buf) {
-            Ok(0) => return Err(Error::io(path, io::Error::from(io::ErrorKind::UnexpectedEof))),
+            Ok(0) => {
+                return Err(Error::io(
+                    path,
+                    io::Error::from(io::ErrorKind::UnexpectedEof),
+                ))
+            }
             Ok(n) => n,
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
                 return Ok(0)
             }
             Err(e) => return Err(Error::io(path, e)),
         };
+        log_trace!("read {n} bytes from trace_pipe");
         self.pending.extend_from_slice(&buf[..n]);
         let mut added = 0;
         while let Some(pos) = self.pending.iter().position(|&b| b == b'\n') {
@@ -86,6 +108,7 @@ impl PipeReader {
             }
         }
         if self.pending.len() > MAX_PENDING {
+            log_warn!("dropping {} bytes without a newline", self.pending.len());
             self.pending.clear();
         }
         Ok(added)

@@ -16,21 +16,31 @@
 ///
 /// Layout: `<comm>-<tid> [<cpu>] <flags> <sec.frac>: <event>: <key=value ...>`
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct TraceLine<'a> {
+    /// Task name that emitted the event.
     pub comm: &'a str,
+    /// Thread id of the emitting task (`common_pid`).
     pub tid: u32,
+    /// CPU the event was recorded on.
     pub cpu: u32,
+    /// Timestamp in nanoseconds.
     pub ts_ns: u64,
+    /// Event name, e.g. `binder_transaction`.
     pub event: &'a str,
+    /// Everything after the event name, usually `key=value` pairs.
     pub body: &'a str,
 }
 
 impl<'a> TraceLine<'a> {
     /// `key=value` tokens of the body.
     pub fn fields(&self) -> impl Iterator<Item = (&'a str, &'a str)> {
-        self.body.split_whitespace().filter_map(|t| t.split_once('='))
+        self.body
+            .split_whitespace()
+            .filter_map(|t| t.split_once('='))
     }
 
+    /// Raw value of a `key=value` field.
     pub fn field(&self, key: &str) -> Option<&'a str> {
         self.fields().find(|(k, _)| *k == key).map(|(_, v)| v)
     }
@@ -80,7 +90,14 @@ pub fn parse_line(line: &str) -> Option<TraceLine<'_>> {
     let (pre, after) = rest.split_once(": ")?;
     let ts_ns = parse_ts_ns(pre.split_whitespace().last()?)?;
     let (event, body) = after.split_once(':').unwrap_or((after, ""));
-    Some(TraceLine { comm, tid, cpu, ts_ns, event: event.trim(), body: body.trim() })
+    Some(TraceLine {
+        comm,
+        tid,
+        cpu,
+        ts_ns,
+        event: event.trim(),
+        body: body.trim(),
+    })
 }
 
 #[cfg(test)]

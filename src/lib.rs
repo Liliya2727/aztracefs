@@ -38,12 +38,16 @@
 //! never interfere with atrace/perfetto. Dropping [`Instance`] disables its
 //! events and removes the directory.
 
+#![warn(missing_docs)]
+
 mod error;
 mod event;
 mod instance;
+mod logging;
 mod parse;
 mod pipe;
 mod root;
+mod support;
 
 pub use error::{Error, Result};
 pub use event::Event;
@@ -51,3 +55,4 @@ pub use instance::Instance;
 pub use parse::{parse_line, parse_num, parse_ts_ns, TraceLine};
 pub use pipe::PipeReader;
 pub use root::find_root;
+pub use support::{check_support, check_support_for, SupportReport};
